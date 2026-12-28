@@ -1,0 +1,133 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#e52e9b"><title>KIRANA VIDEO DOWNLOADER</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#fff5fb;--card:#ffffffc9;--tx:#35104a;--pk:#d91f8c;--pu:#7b2fd0;--bl:#b9e8ff}
+.dark{--bg:#1b0b28;--card:#32184acc;--tx:#fbefff;--bl:#245a80}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font:16px/1.5 ui-rounded,"Nunito",system-ui,sans-serif;color:var(--tx);background:radial-gradient(at 100% 0,var(--bl),transparent 55%),var(--bg)}
+main{max-width:600px;margin:auto;padding:16px 16px 100px}h1,h2{line-height:1.2;margin:8px 0 12px}
+.c{background:var(--card);backdrop-filter:blur(12px);border:1px solid #fff5;border-radius:22px;padding:16px;margin:12px 0;box-shadow:0 8px 24px #7b2fd022;overflow-wrap:anywhere}
+button,.b,input,select{font:inherit;min-height:48px;border-radius:16px}button,.b{display:inline-flex;align-items:center;justify-content:center;border:0;padding:8px 16px;margin:4px 4px 4px 0;background:linear-gradient(120deg,var(--pk),var(--pu));color:#fff;font-weight:700;text-decoration:none;cursor:pointer}button:active{transform:scale(.96)}button:disabled{opacity:.45}
+input,select{width:100%;border:2px solid var(--pu);padding:8px 12px;background:var(--bg);color:var(--tx);margin:4px 0}input:focus{border-color:var(--pk);box-shadow:0 0 0 4px #d91f8c33}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.g button{margin:0;font-size:13px;min-height:64px}
+header{display:flex;gap:12px;align-items:center}header img{width:72px;border-radius:18px}header h1{font-size:20px;margin:0}
+video,img.t{width:100%;max-height:300px;border-radius:14px}progress{width:100%;accent-color:var(--pk)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);backdrop-filter:blur(14px);padding:4px 4px env(safe-area-inset-bottom)}nav button{flex:1;background:none;color:var(--tx);flex-direction:column;font-size:11px;margin:0;padding:4px}nav .on{color:#fff;background:var(--pk)}
+#toast{position:fixed;left:16px;right:16px;bottom:90px;background:#35104a;color:#fff;padding:12px;border-radius:14px}
+.spin{width:28px;height:28px;border:4px solid var(--bl);border-top-color:var(--pk);border-radius:50%;animation:s .8s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
+</style></head><body><main id="app"></main><nav id="nav"></nav><div id="toast" role="status" hidden></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem('k_'+k))??d}catch{return d}};
+const set=(k,v)=>{try{localStorage.setItem('k_'+k,JSON.stringify(v))}catch{toast('Penyimpanan penuh atau diblokir')}};
+let cfg=Object.assign({theme:'light',q:'Original Quality',notif:false,api:'',wa:'',clip:false,ask:false},get('cfg',{})),info=null,plat=null,last='';
+const P={Facebook:['facebook.com fb.watch','Buka video milik Anda → menu ⋯ → Unduh. Atau minta salinan data di Pusat Akun.'],TikTok:['tiktok.com','Video sendiri: simpan file asli dari galeri atau draf sebelum diunggah (tanpa watermark). Ekspor resmi lewat Pengaturan → Unduh data Anda; hasilnya mengikuti ketentuan TikTok.'],YouTube:['youtube.com youtu.be','Video sendiri: YouTube Studio → Konten → ⋮ → Download, atau Google Takeout.'],Instagram:['instagram.com','Pusat Akun → Informasi dan izin Anda → Ekspor informasi Anda.'],X:['x.com twitter.com','Pengaturan → Akun Anda → Unduh arsip data Anda.'],Pinterest:['pinterest.com pin.it','Buka Pin milik Anda → ⋯ → Unduh, jika tersedia.'],Vimeo:['vimeo.com','Gunakan tombol Download jika pemilik mengaktifkannya.'],Dailymotion:['dailymotion.com dai.ly','Gunakan file asli Anda atau minta kepada pemilik video.'],Website:['','Tempel tautan langsung ke file (.mp4, .webm, .mov, .mp3, .m4a, .wav) yang Anda berhak unduh.']};
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t.h);t.h=setTimeout(()=>t.hidden=true,4500);if(cfg.notif&&document.hidden&&window.Notification?.permission==='granted')navigator.serviceWorker?.ready.then(r=>r.showNotification('KIRANA',{body:m}))}
+const size=n=>n?(n/1048576).toFixed(1)+' MB':'Ukuran tidak diketahui';
+let dbp;function db(mode,fn){dbp??=new Promise((ok,no)=>{const r=indexedDB.open('kirana',1);r.onupgradeneeded=()=>r.result.createObjectStore('f',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});return dbp.then(d=>new Promise((ok,no)=>{const t=d.transaction('f',mode),r=fn(t.objectStore('f'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)}))}
+async function saveAs(blob,name){if(cfg.ask&&window.showSaveFilePicker){try{const w=await(await showSaveFilePicker({suggestedName:name})).createWritable();await w.write(blob);await w.close();return}catch(e){if(e.name==='AbortError')return}}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+function snap(blob){return new Promise(ok=>{if(!blob.type.startsWith('video'))return ok('');const v=document.createElement('video'),u=URL.createObjectURL(blob),end=x=>{clearTimeout(t);URL.revokeObjectURL(u);ok(x)},t=setTimeout(()=>end(''),5000);v.muted=true;v.preload='auto';v.onloadeddata=()=>v.currentTime=Math.min(1,v.duration/2||0);v.onseeked=()=>{const c=document.createElement('canvas');c.width=240;c.height=240*v.videoHeight/v.videoWidth||135;c.getContext('2d').drawImage(v,0,0,c.width,c.height);end(c.toDataURL('image/jpeg',.6))};v.onerror=()=>end('');v.src=u})}
+async function keep(blob,name,thumb){thumb=thumb||await snap(blob);const f={id:Date.now(),name,blob,size:blob.size,type:blob.type,thumb:thumb||''};await db('readwrite',s=>s.put(f));set('hist',[{id:f.id,name,size:f.size,thumb:f.thumb,fmt:name.split('.').pop().toUpperCase()},...get('hist',[])].slice(0,100))}
+async function share(data){try{if(navigator.share&&(!data.files||navigator.canShare?.(data)))await navigator.share(data);else if(data.url){await navigator.clipboard.writeText(data.url);toast('Link disalin')}else toast('Browser ini tidak bisa membagikan file')}catch(e){if(e.name!=='AbortError')toast('Gagal membagikan')}}
+
+async function analyze(){
+let u;try{u=new URL($('#url').value.trim());if(!/^https?:$/.test(u.protocol))throw 0}catch{return toast('Link tidak valid. Awali dengan https://')}
+last=u.href;set('search',[last,...get('search',[]).filter(x=>x!==last)].slice(0,10));
+const h=u.hostname,name=Object.keys(P).find(k=>P[k][0].split(' ').some(d=>d&&(h===d||h.endsWith('.'+d))))||'Website';
+const box=$('#res');box.innerHTML='<div class="c"><div class="spin"></div>Menganalisis…</div>';
+const ext=u.pathname.match(/\.(mp4|webm|mov|mp3|m4a|wav)$/i)?.[1];
+try{
+if(ext){info={title:decodeURIComponent(u.pathname.split('/').pop()),formats:[{type:ext,quality:'Original Quality',url:u.href}]}}
+else if(cfg.api){const r=await fetch(cfg.api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u.href})});if(!r.ok)throw Error('Server menjawab '+r.status);info=await r.json();info.formats=(info.formats||[]).filter(f=>/^https?:\/\//.test(f.url)&&/^(mp4|webm|mov|mp3|m4a|wav)$/i.test(f.type))}
+else{const O={TikTok:'https://www.tiktok.com/oembed?url=',YouTube:'https://www.youtube.com/oembed?format=json&url=',Vimeo:'https://vimeo.com/api/oembed.json?url=',Dailymotion:'https://www.dailymotion.com/services/oembed?format=json&url='};let m={};if(O[name])try{const q=await fetch(O[name]+encodeURIComponent(last));if(q.ok)m=await q.json()}catch{}
+box.innerHTML=`<div class="c">${m.thumbnail_url?`<img class="t" alt="Thumbnail" src="${esc(m.thumbnail_url)}">`:''}${m.title?`<h2>${esc(m.title)}</h2><p>Pembuat: ${esc(m.author_name||'tidak diketahui')}</p>`:''}<button data-a="copy">Salin link</button><button data-a="fav">♡ Favorit</button><h2>${name}: mode demo</h2><p>Backend belum diatur, jadi video dari halaman ini tidak dapat diambil.</p><p>${P[name][1]}</p><a class="b" target="_blank" rel="noopener" href="${esc(last)}">Buka di sumber</a></div>`;return}
+}catch(e){box.innerHTML=`<div class="c">Analisis gagal: ${esc(e.message)}. Periksa internet dan alamat backend.</div>`;return}
+info.platform=name;const f=info.formats,i=Math.max(0,f.findIndex(x=>x.quality===cfg.q));
+box.innerHTML=`<div class="c">${info.thumbnail?`<img class="t" alt="Thumbnail" src="${esc(info.thumbnail)}">`:ext?`<video controls preload="metadata" src="${esc(u.href)}"></video>`:''}<h2>${esc(info.title||'Tanpa judul')}</h2><p>${name}${info.author?', oleh '+esc(info.author):''}${info.duration?', durasi '+esc(info.duration):''}</p>${f.length?`<select id="fmt" aria-label="Format">${f.map((x,n)=>`<option value="${n}" ${n===i?'selected':''}>${esc(x.type.toUpperCase())}, ${esc(x.quality||'asli')}, ${size(x.size)}</option>`).join('')}</select><label><input type="checkbox" id="ok" style="width:auto;min-height:0"> Ini milik saya, bebas lisensi, atau saya punya izin.</label><br><button data-a="download">⬇ DOWNLOAD</button>`:'<p>Sumber tidak menyediakan file untuk diunduh. '+P[name][1]+'</p>'}<button data-a="copy">Salin link</button><button data-a="fav">♡ Favorit</button><div id="prog"></div></div>`}
+
+async function download(btn){
+if(!$('#ok').checked)return toast('Centang pernyataan izin terlebih dahulu');
+const f=info.formats[$('#fmt').value],box=$('#prog');btn.disabled=true;box.innerHTML='<progress></progress><p>Menghubungi sumber…</p>';
+try{const r=await fetch(f.url);if(!r.ok)throw Error('HTTP '+r.status);
+if(/text\/html/.test(r.headers.get('content-type')))throw Error('Link berisi halaman web, bukan file media');
+const total=+r.headers.get('content-length')||0,rd=r.body.getReader(),parts=[];let got=0;
+for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;const bar=box.querySelector('progress');if(total&&got<=total){bar.max=total;bar.value=got}box.querySelector('p').textContent=size(got)}
+const ext=f.type.toLowerCase(),blob=new Blob(parts,{type:r.headers.get('content-type')||''});
+const name=String(info.title||'video').replace(/\.\w{2,4}$/,'').replace(/[\\/:*?"<>|]/g,'_')+'.'+ext;
+saveAs(blob,name);
+try{await keep(blob,name,info.thumbnail);box.textContent='File diterima, disimpan di aplikasi, dan dikirim ke unduhan browser.';toast('Unduhan selesai')}catch{box.textContent='File dikirim ke unduhan browser, tetapi tidak muat disimpan di aplikasi.'}
+}catch(e){box.innerHTML=`Gagal: ${esc(e.message)}. Sumber mungkin memblokir akses lintas situs (CORS). <a class="b" target="_blank" rel="noopener" href="${esc(f.url)}">Buka file di sumber</a>`;toast('Unduhan gagal')}
+btn.disabled=false}
+
+async function mp3(a){if(!window.lamejs)await new Promise((ok,no)=>{const x=document.createElement('script');x.src='https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';x.onload=ok;x.onerror=()=>{x.remove();no()};document.head.append(x)});
+const n=Math.min(2,a.numberOfChannels),e=new lamejs.Mp3Encoder(n,a.sampleRate,128),ch=[...Array(n)].map((_,i)=>a.getChannelData(i)),out=[];
+for(let i=0;i<a.length;i+=1152){const f=ch.map(d=>Int16Array.from(d.subarray(i,i+1152),x=>Math.max(-1,Math.min(1,x))*32767)),b=e.encodeBuffer(...f);if(b.length)out.push(b);if(i%576000===0)await new Promise(r=>setTimeout(r))}
+out.push(e.flush());return new Blob(out,{type:'audio/mpeg'})}
+async function toAudio(blob,name,fmt){fmt=String(fmt||'').toLowerCase().trim();if(!['mp3','m4a','wav'].includes(fmt))return;
+if(fmt==='m4a'&&!window.MediaRecorder?.isTypeSupported('audio/mp4'))return toast('Browser ini tidak bisa membuat M4A. Pilih MP3.');
+if(blob.size>8e7)return toast('Maksimal 80 MB agar ponsel tidak kehabisan memori');
+toast('Mengekstrak audio…');let c;
+try{c=new AudioContext();const a=await c.decodeAudioData(await blob.arrayBuffer()),n=a.numberOfChannels,len=a.length*n*2,v=new DataView(new ArrayBuffer(44+len));
+const str=(o,s)=>[...s].forEach((x,i)=>v.setUint8(o+i,x.charCodeAt(0)));
+str(0,'RIFF');v.setUint32(4,36+len,true);str(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,n,true);v.setUint32(24,a.sampleRate,true);v.setUint32(28,a.sampleRate*n*2,true);v.setUint16(32,n*2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,len,true);
+const ch=[...Array(n)].map((_,i)=>a.getChannelData(i));let o=44;for(let i=0;i<a.length;i++)for(const d of ch){v.setInt16(o,Math.max(-1,Math.min(1,d[i]))*32767,true);o+=2}
+let out;
+if(fmt==='wav')out=new Blob([v],{type:'audio/wav'});
+else if(fmt==='mp3')out=await mp3(a);
+else{await c.resume();const d=c.createMediaStreamDestination(),src=c.createBufferSource(),rec=new MediaRecorder(d.stream,{mimeType:'audio/mp4'}),parts=[];src.buffer=a;src.connect(d);rec.ondataavailable=e=>parts.push(e.data);const done=new Promise(ok=>rec.onstop=ok);src.onended=()=>rec.stop();rec.start();src.start();await done;out=new Blob(parts,{type:'audio/mp4'})}
+const nm=name.replace(/\.\w+$/,'')+'.'+fmt;await keep(out,nm);await saveAs(out,nm);toast(`${fmt.toUpperCase()} jadi: ${size(out.size)}, ${Math.round(a.duration)} detik`)
+}catch{toast('Audio tidak bisa dibaca atau disimpan')}finally{c?.close()}}
+
+const input=()=>`<div class="c"><input id="url" type="url" placeholder="Tempel link video di sini" aria-label="Link video" value="${esc(last)}"><button data-a="paste">TEMPEL LINK</button><button data-a="analyze">ANALISIS VIDEO</button></div><div id="res"></div>`;
+const list=(k,t)=>`<div class="c"><h2>${t}</h2>${get(k,[]).map(u=>`<p>${esc(u)}<br><button data-a="use" data-v="${esc(u)}">Pakai</button>${k==='fav'?`<button data-a="unfav" data-v="${esc(u)}">Hapus</button>`:''}</p>`).join('')||'Belum ada.'}</div>`;
+const card=x=>`<div class="c" data-n="${esc(x.name.toLowerCase())}">${x.thumb?`<img class="t" alt="" src="${esc(x.thumb)}">`:''}<b>${esc(x.name)}</b><br>${new Date(x.id).toLocaleString('id-ID')}, ${esc(x.name.split('.').pop().toUpperCase())}, ${size(x.size)}<br>`;
+const btn=(a,v,t)=>`<button data-a="${a}" data-v="${v}">${t}</button>`;
+const V={
+home:()=>`<header><img src="icon-192.png" alt="Logo KIRANA"><div><h1>KIRANA VIDEO DOWNLOADER</h1>Satu Aplikasi untuk Semua Video.</div></header>${input()}<div class="g">${Object.keys(P).map(k=>btn('plat',k,k+(k==='Website'?' Video':'')+' Downloader')).join('')}</div>${list('fav','Favorit')}${list('search','Riwayat pencarian')}`,
+plat:()=>`<h1>${plat} Downloader</h1><div class="c">${P[plat][1]}</div>${input()}${plat==='TikTok'?`<div class="c"><h2>Video saya (file asli)</h2><p>Pilih file asli tanpa watermark dari galeri, atau video yang izinnya Anda miliki.</p><input type="file" id="own" accept="video/*"><div id="ownbox"></div></div>`:''}`,
+audio:()=>`<h1>Ekstrak audio</h1><div class="c"><p>Pilih video atau audio yang berhak Anda ekstrak. Hasil dibuat di ponsel. M4A diproses selama durasi audio, jadi biarkan layar menyala.</p><select id="afmt" aria-label="Format audio"><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="wav">WAV</option></select><input type="file" id="pick" accept="video/*,audio/*"></div>`,
+hist:()=>`<h1>Riwayat download</h1>${get('hist',[]).map(x=>card(x)+btn('open',x.id,'Buka file')+btn('delh',x.id,'Hapus riwayat')+'</div>').join('')||'<div class="c">Belum ada unduhan.</div>'}`,
+files:()=>`<h1>File saya</h1><input id="q" placeholder="Cari file" aria-label="Cari file"><select id="sort" aria-label="Urutan"><option value="new">Terbaru</option><option value="old">Terlama</option></select><label class="c" style="display:block">Tambah file dari ponsel<input type="file" id="add" accept="video/*,audio/*" multiple></label><div id="list"></div>`,
+set:()=>`<h1>Pengaturan</h1><div class="c">Tema<select id="theme"><option value="light">Terang</option><option value="dark">Gelap</option></select>Kualitas default<select id="qd">${['360p','480p','720p HD','1080p Full HD','Original Quality'].map(q=>`<option>${q}</option>`).join('')}</select><label><input type="checkbox" id="notif" style="width:auto;min-height:0" ${cfg.notif?'checked':''}> Notifikasi</label><br><label><input type="checkbox" id="clip" style="width:auto;min-height:0" ${cfg.clip?'checked':''}> Baca link dari clipboard otomatis</label><br><label><input type="checkbox" id="ask" style="width:auto;min-height:0" ${cfg.ask?'checked':''}> Tanya lokasi simpan (jika browser mendukung)</label><br>Alamat backend API (opsional)<input id="api" type="url" value="${esc(cfg.api)}" placeholder="https://server-anda/analyze">Nomor WhatsApp kritik dan saran<input id="wa" inputmode="numeric" value="${esc(cfg.wa)}" placeholder="628xxxxxxxxxx"><p>Lokasi simpan mengikuti pengaturan unduhan browser.</p>${btn('clear','','Hapus riwayat')}</div>${btn('go','help','Bantuan')}${btn('go','privacy','Privasi')}${btn('go','about','Tentang')}`,
+help:()=>`<h1>Bantuan</h1><div class="c"><p>1. Tempel link file langsung, atau atur backend resmi Anda.<br>2. Tekan Analisis, centang izin, lalu Download.<br>3. Jika gagal karena CORS, buka file di sumber lalu tambahkan lewat File saya.</p><p>Aplikasi tidak menembus DRM, login, atau paywall, dan tidak menghapus watermark.</p></div>`,
+privacy:()=>`<h1>Kebijakan privasi</h1><div class="c">Riwayat, favorit, pengaturan, dan file disimpan di browser ini. Tidak ada pelacak. Saat menganalisis atau mengunduh, link dikirim ke sumber file atau backend yang Anda atur. Menghapus data browser akan menghapus file di aplikasi.</div>`,
+about:()=>`<div class="c" style="text-align:center"><img class="t" src="icon-512.png" alt="Logo KIRANA"><h2>KIRANA VIDEO DOWNLOADER</h2><p>Creator: KIRANA CANTIK<br>Versi 01</p>${btn('shareapp','','Bagikan aplikasi')}${btn('wa','','Kritik dan saran WhatsApp')}</div>`};
+let page='home';
+function theme(){document.documentElement.className=cfg.theme==='dark'?'dark':''}
+function render(){page=location.hash.slice(1)||'home';if(page.startsWith('p-')){plat=page.slice(2);page=P[plat]?'plat':'home'}if(!V[page])page='home';$('#app').innerHTML=V[page]();
+$('#nav').innerHTML=[['home','🏠','Beranda'],['audio','🎵','Audio'],['hist','🕘','Riwayat'],['files','📁','File'],['set','⚙️','Atur']].map(([p,i,t])=>`<button data-a="go" data-v="${p}" class="${p===page?'on':''}"><span>${i}</span>${t}</button>`).join('');
+if(page==='set'){$('#theme').value=cfg.theme;$('#qd').value=cfg.q}if(page==='files')files();scrollTo(0,0)}
+async function files(){try{const all=await db('readonly',s=>s.getAll()),old=$('#sort').value==='old';all.sort((a,b)=>old?a.id-b.id:b.id-a.id);
+const one=x=>card(x)+btn('open',x.id,'Buka')+btn('share',x.id,'Bagikan')+btn('wav',x.id,'Ambil audio')+btn('del',x.id,'Hapus')+'</div>';
+const au=x=>x.type.startsWith('audio')||/\.(mp3|m4a|wav)$/i.test(x.name);
+$('#list').innerHTML=[['Video tersimpan',all.filter(x=>!au(x))],['Audio tersimpan',all.filter(au)]].map(([t,a])=>`<h2>${t}</h2>${a.map(one).join('')||'<p>Belum ada.</p>'}`).join('');filter()}catch{toast('Penyimpanan file tidak tersedia di browser ini')}}
+function filter(){const q=$('#q').value.toLowerCase();document.querySelectorAll('#list [data-n]').forEach(e=>e.hidden=!e.dataset.n.includes(q))}
+const go=p=>location.hash=p;
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const{a,v}=b.dataset;
+if(a==='go')go(v);if(a==='plat')go('p-'+v);if(a==='analyze')analyze();if(a==='download')download(b);
+if(a==='paste')try{$('#url').value=await navigator.clipboard.readText();toast('Link ditempel')}catch{toast('Izin clipboard ditolak. Tekan lama kolom lalu Tempel.')}
+if(a==='copy')navigator.clipboard?.writeText(last).then(()=>toast('Link disalin'),()=>toast('Gagal menyalin'));
+if(a==='fav'){set('fav',[...new Set([last,...get('fav',[])])]);toast('Masuk favorit')}
+if(a==='unfav'){set('fav',get('fav',[]).filter(x=>x!==v));render()}
+if(a==='use'){last=v;if($('#url'))$('#url').value=v;scrollTo(0,0)}
+if(a==='delh'){set('hist',get('hist',[]).filter(x=>x.id!=v));render()}
+if(a==='clear'&&confirm('Hapus riwayat unduhan dan pencarian?')){set('hist',[]);set('search',[]);toast('Riwayat dihapus')}
+if(['open','share','wav','del'].includes(a)){const f=await db('readonly',s=>s.get(+v));if(!f)return toast('File sudah tidak ada di aplikasi');
+if(a==='open'){const u=URL.createObjectURL(f.blob);if(!window.open(u,'_blank'))saveAs(f.blob,f.name)}
+if(a==='share')share({files:[new File([f.blob],f.name,{type:f.type})]});
+if(a==='wav')toAudio(f.blob,f.name,prompt('Format: mp3, m4a, atau wav','mp3'));
+if(a==='del'&&confirm('Hapus file ini dari aplikasi?')){await db('readwrite',s=>s.delete(+v));files()}}
+if(a==='shareapp')share({title:'KIRANA VIDEO DOWNLOADER',url:location.href.split('#')[0]});
+if(a==='wa')open('https://wa.me/'+cfg.wa.replace(/\D/g,'')+'?text='+encodeURIComponent('Kritik dan saran untuk KIRANA: '),'_blank')});
+document.addEventListener('input',e=>{if(e.target.id==='q')filter()});
+document.addEventListener('change',async e=>{const t=e.target,k={theme:'theme',qd:'q',api:'api',wa:'wa',notif:'notif',clip:'clip',ask:'ask'}[t.id];
+if(k){cfg[k]=t.type==='checkbox'?t.checked:t.value.trim();if(k==='clip'&&t.checked)try{await navigator.clipboard.readText()}catch{cfg.clip=t.checked=false;toast('Izin clipboard ditolak')}if(k==='notif'&&t.checked&&(!window.Notification||await Notification.requestPermission()!=='granted')){cfg.notif=t.checked=false;toast('Notifikasi tidak diizinkan')}set('cfg',cfg);theme();toast('Disimpan')}
+if(t.id==='sort')files();
+if(t.id==='own'&&t.files[0]){const f=t.files[0],u=URL.createObjectURL(f);$('#ownbox').innerHTML=`<video controls src="${u}"></video><p>${esc(f.name)}, ${size(f.size)}</p>`;try{await keep(f,f.name);toast('Disimpan di File saya')}catch{toast('Penyimpanan tidak cukup')}}
+if(t.id==='pick'&&t.files[0]){toAudio(t.files[0],t.files[0].name,$('#afmt').value);t.value=''};
+if(t.id==='add'){try{for(const f of t.files){await keep(f,f.name);await new Promise(r=>setTimeout(r,2))}toast('File ditambahkan')}catch{toast('Penyimpanan tidak cukup')}files()}});
+async function autoClip(){if(!cfg.clip||!$('#url')||document.hidden)return;try{const x=(await navigator.clipboard.readText()).trim();if(/^https?:\/\/\S+$/.test(x)&&x!==$('#url').value){$('#url').value=last=x;toast('Link dari clipboard ditempel')}}catch{}}
+addEventListener('focus',autoClip);addEventListener('hashchange',render);addEventListener('offline',()=>toast('Offline: riwayat dan file tetap bisa dibuka'));
+theme();render();
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
